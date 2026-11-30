@@ -69,6 +69,11 @@ $classeNormal = 'text-slate-300 hover:bg-escuro-realce hover:text-white';
                class="block rounded py-1.5 pl-6 pr-3 <?= $paginaAtual === 'locais7' ? $classeAtiva : $classeNormal ?>"
                <?= $paginaAtual === 'locais7' ? 'aria-current="page"' : '' ?>>7 · Galeria</a>
           </li>
+          <li>
+            <a href="locais8.php"
+               class="block rounded py-1.5 pl-6 pr-3 <?= $paginaAtual === 'locais8' ? $classeAtiva : $classeNormal ?>"
+               <?= $paginaAtual === 'locais8' ? 'aria-current="page"' : '' ?>>8 · Arquivar</a>
+          </li>
         </ul>
       </li>
 
