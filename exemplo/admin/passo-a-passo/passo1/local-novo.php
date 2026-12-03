@@ -1,24 +1,24 @@
 <?php
-// Aragem Admin · local-novo6.php · Locais, fase 6: REDIMENSIONAR
+// Aragem Admin · passo-a-passo/passo1/local-novo.php · Locais, passo 1: LISTAR E CRIAR
 //
-// Em relação a local-novo5.php: a página é igual; o que muda está em inc/fotos6.php.
-// guardarFoto() já não guarda o ficheiro tal como veio: grava uma versão grande
-// (até 1200 px) e uma miniatura (400 × 300), sempre em JPEG.
-//
-// Da fase 5 (mantém-se): enctype="multipart/form-data"; a fotografia valida-se antes do
-// INSERT e grava-se depois, com o id de lastInsertId(); pré-visualização; post_max_size.
-// Das anteriores: validação no servidor, código repetido (UNIQUE → 23000), PRG.
+// O que esta página faz:
+// - GET: mostra o formulário vazio (o formulário está escrito nesta página).
+// - POST: valida no servidor TUDO o que o HTML já valida (o HTML pode ser contornado).
+//   Erros junto a cada campo e os valores escritos voltam ao formulário.
+// - Sem erros: INSERT com prepared statement.
+//   O código é UNIQUE na base: se já existir, o INSERT falha com PDOException
+//   (código SQLSTATE 23000) e mostramos o erro no campo. Quem garante a regra é a base.
+// - Depois de gravar: PRG (Post/Redirect/Get). Guarda a mensagem na sessão
+//   e redireciona para locais.php, que a mostra uma vez. Assim o F5 não volta a inserir.
 
-require __DIR__ . '/inc/so-admin.php';
-require __DIR__ . '/inc/fotos6.php';
+require __DIR__ . '/../../inc/so-admin.php';
 
-$paginaAtual = 'locais6'; // página secundária da fase 6: acende "6 · Redimensionar" no menu
+$paginaAtual = 'passo'; // acende "Passo a passo" no menu
 
 $campos = ['nome', 'codigo', 'descricao', 'latitude', 'longitude', 'mar_latitude', 'mar_longitude'];
 $dados  = array_fill_keys($campos, ''); // todos os campos começam vazios
 $erros  = [];
 $erroBd = '';
-$erroEnvio = ''; // pedido maior do que o post_max_size
 
 // Converte o texto de uma coordenada em número; aceita vírgula ou ponto.
 // Devolve null se não for um número válido.
@@ -50,9 +50,7 @@ function ariaErro(array $erros, string $campo): string
     return isset($erros[$campo]) ? 'aria-invalid="true" aria-describedby="erro-' . $campo . '"' : '';
 }
 
-if (envioDemasiadoGrande()) {
-    $erroEnvio = 'O envio é demasiado grande e o servidor recusou-o. Escolha uma fotografia mais pequena (até 2 MB).';
-} elseif ($_SERVER['REQUEST_METHOD'] === 'POST') {
+if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     foreach ($campos as $campo) {
         $dados[$campo] = trim($_POST[$campo] ?? '');
     }
@@ -105,19 +103,10 @@ if (envioDemasiadoGrande()) {
         }
     }
 
-    // --- Fotografia (opcional) ---
-    $foto = $_FILES['foto'] ?? ['error' => UPLOAD_ERR_NO_FILE];
-    if (fotoEnviada($foto)) {
-        $erroFoto = validarFoto($foto);
-        if ($erroFoto !== '') {
-            $erros['foto'] = $erroFoto;
-        }
-    }
-
     // --- Gravar ---
     if (count($erros) === 0) {
         try {
-            require __DIR__ . '/inc/ligacao.php';
+            require __DIR__ . '/../../inc/ligacao.php';
 
             $sql = 'INSERT INTO locais (codigo, nome, descricao, latitude, longitude, mar_latitude, mar_longitude)
                     VALUES (:codigo, :nome, :descricao, :latitude, :longitude, :mar_latitude, :mar_longitude)';
@@ -132,15 +121,9 @@ if (envioDemasiadoGrande()) {
                 'mar_longitude' => $marLongitude,
             ]);
 
-            // A fotografia grava-se agora: o nome do ficheiro é o id que a base acabou de dar.
-            $id = (int) $bd->lastInsertId();
-            if (fotoEnviada($foto) && !guardarFoto($foto, $id)) {
-                $_SESSION['flash_erro'] = 'O local foi criado, mas não foi possível guardar a fotografia.';
-            }
-
             // PRG: mensagem para mostrar uma vez na lista, e redirecionar.
             $_SESSION['flash'] = 'Local "' . $dados['nome'] . '" criado.';
-            header('Location: locais6.php');
+            header('Location: locais.php');
             exit;
         } catch (PDOException $e) {
             // ATENÇÃO à ordem dos catch: PDOException é uma subclasse de RuntimeException,
@@ -167,38 +150,30 @@ if (envioDemasiadoGrande()) {
   <title>Novo local · Aragem Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="css/output.css">
+  <link rel="stylesheet" href="<?= ADMIN_URL ?>css/output.css">
 </head>
 <body class="bg-fundo text-texto font-texto antialiased min-h-screen grid grid-cols-[15rem_1fr]">
 
-  <?php require __DIR__ . '/inc/menu.php'; ?>
+  <?php require __DIR__ . '/../../inc/menu.php'; ?>
 
   <main class="px-10 py-10">
     <div class="max-w-2xl">
 
-      <p class="text-xs uppercase tracking-widest text-slate-500">Fase 6 · Redimensionar</p>
+      <p class="text-xs uppercase tracking-widest text-slate-500"><a href="<?= ADMIN_URL ?>passo-a-passo/" class="hover:underline">Passo a passo</a> · Passo 1 · Listar e criar</p>
       <h1 class="font-titulo text-3xl font-bold tracking-tight">Novo local</h1>
-      <p class="mt-1"><a href="locais6.php" class="text-sm text-marca hover:underline">← Voltar aos locais</a></p>
+      <p class="mt-1"><a href="locais.php" class="text-sm text-marca hover:underline">← Voltar aos locais</a></p>
 
-      <?php if ($erroEnvio !== ''): ?>
-        <p class="mt-6 rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
-          <?= htmlspecialchars($erroEnvio) ?>
-        </p>
-      <?php elseif ($erroBd !== ''): ?>
+      <?php if ($erroBd !== ''): ?>
         <p class="mt-6 rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
           <?= htmlspecialchars($erroBd) ?>
         </p>
       <?php elseif (count($erros) > 0): ?>
         <p class="mt-6 rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
           O local não foi gravado. Corrija os campos assinalados.
-          <?php if (!isset($erros['foto'])): ?>
-            Se tinha escolhido uma fotografia, escolha-a outra vez: o browser não a guarda.
-          <?php endif; ?>
         </p>
       <?php endif; ?>
 
-      <!-- enctype="multipart/form-data": obrigatório para enviar ficheiros -->
-      <form action="local-novo6.php" method="post" enctype="multipart/form-data" class="mt-6 rounded-lg border border-slate-200 bg-white p-6">
+      <form action="local-novo.php" method="post" class="mt-6 rounded-lg border border-slate-200 bg-white p-6">
 
         <fieldset class="flex flex-col gap-4">
           <legend class="mb-2 font-titulo text-lg font-bold">Identificação</legend>
@@ -272,46 +247,16 @@ if (envioDemasiadoGrande()) {
           </div>
         </fieldset>
 
-        <fieldset class="mt-8">
-          <legend class="font-titulo text-lg font-bold">Fotografia <span class="font-texto text-sm font-normal text-slate-500">(opcional)</span></legend>
-          <p class="mb-3 text-sm text-slate-500">JPEG, PNG ou WebP, até 2 MB. É reduzida automaticamente e gravada em JPEG.</p>
-          <input type="file" id="foto" name="foto" accept="image/jpeg,image/png,image/webp"
-                 class="block w-full text-sm file:mr-4 file:rounded file:border-0 file:bg-slate-100 file:px-4 file:py-2 file:font-medium hover:file:bg-slate-200"
-                 <?= ariaErro($erros, 'foto') ?>>
-          <?= erroCampo($erros, 'foto') ?>
-          <!-- Pré-visualização: o script mostra aqui a imagem escolhida -->
-          <img id="pre-visualizacao" src="" alt="Pré-visualização da fotografia escolhida" hidden
-               class="mt-4 max-h-60 rounded border border-slate-200">
-        </fieldset>
-
         <div class="mt-8 flex items-center gap-4">
           <button type="submit" class="rounded bg-marca px-4 py-2 font-medium text-white hover:bg-marca-escura focus:outline-none focus-visible:ring-2 focus-visible:ring-foco focus-visible:ring-offset-2">
             Criar local
           </button>
-          <a href="locais6.php" class="text-sm text-slate-600 hover:underline">Cancelar</a>
+          <a href="locais.php" class="text-sm text-slate-600 hover:underline">Cancelar</a>
         </div>
       </form>
 
     </div>
   </main>
-
-  <script>
-    // Pré-visualização da fotografia escolhida, antes de enviar.
-    // URL.createObjectURL cria um endereço temporário para o ficheiro que está no
-    // computador do utilizador: nada é enviado ao servidor.
-    const campoFoto = document.querySelector('#foto');
-    const preVisualizacao = document.querySelector('#pre-visualizacao');
-
-    campoFoto.addEventListener('change', function () {
-      const ficheiro = campoFoto.files[0];
-      if (ficheiro) {
-        preVisualizacao.src = URL.createObjectURL(ficheiro);
-        preVisualizacao.hidden = false;
-      } else {
-        preVisualizacao.hidden = true;
-      }
-    });
-  </script>
 
 </body>
 </html>

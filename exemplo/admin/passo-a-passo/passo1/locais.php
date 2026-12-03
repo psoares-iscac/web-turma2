@@ -1,24 +1,35 @@
 <?php
-// Aragem Admin · locais1.php · Locais, fase 1: LER
+// Aragem Admin · passo-a-passo/passo1/locais.php · Locais, passo 1: LISTAR E CRIAR
 //
-// O que esta fase faz:
+// O passo 1 tem duas páginas:
+//   locais.php      → esta: lista os locais
+//   local-novo.php  → formulário para criar um local
+//
+// Esta página:
 // - Liga à base (inc/ligacao.php) dentro de try/catch: se falhar, mostra um aviso.
 // - Lista todos os locais com o número de relatos de cada um:
 //     LEFT JOIN  → os locais sem relatos também aparecem (com 0);
 //     COUNT(r.id) e não COUNT(*) → num local sem relatos, r.id é NULL e conta 0.
 // - Coordenadas do mar são opcionais (NULL): mostra-se "—".
+// - Botão "+ Novo local" → local-novo.php.
+// - Mensagem flash: local-novo.php guarda em $_SESSION['flash'] o texto
+//   "Local … criado." e redireciona para aqui; esta página mostra-o UMA vez e apaga-o.
 //
-// Ainda não há botões de criar, editar ou apagar (fases 2, 3 e 4).
+// Ainda não há editar nem apagar (passo 2).
 
-require __DIR__ . '/inc/so-admin.php';
+require __DIR__ . '/../../inc/so-admin.php';
 
-$paginaAtual = 'locais1';
+$paginaAtual = 'passo'; // acende "Passo a passo" no menu
 
 $locais = [];
 $erroBd = '';
 
+// Mensagem deixada por outra página (PRG). Lê-se e apaga-se logo.
+$flash = $_SESSION['flash'] ?? '';
+unset($_SESSION['flash']);
+
 try {
-    require __DIR__ . '/inc/ligacao.php';
+    require __DIR__ . '/../../inc/ligacao.php';
 
     $sql = 'SELECT l.id, l.codigo, l.nome, l.descricao,
                    l.latitude, l.longitude, l.mar_latitude, l.mar_longitude,
@@ -46,17 +57,28 @@ function coordenada(?float $valor): string
   <title>Locais · Aragem Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="css/output.css">
+  <link rel="stylesheet" href="<?= ADMIN_URL ?>css/output.css">
 </head>
 <body class="bg-fundo text-texto font-texto antialiased min-h-screen grid grid-cols-[15rem_1fr]">
 
-  <?php require __DIR__ . '/inc/menu.php'; ?>
+  <?php require __DIR__ . '/../../inc/menu.php'; ?>
 
   <main class="px-10 py-10">
     <div class="max-w-6xl">
 
-      <p class="text-xs uppercase tracking-widest text-slate-500">Fase 1 · Ler</p>
-      <h1 class="font-titulo text-3xl font-bold tracking-tight">Locais</h1>
+      <p class="text-xs uppercase tracking-widest text-slate-500"><a href="<?= ADMIN_URL ?>passo-a-passo/" class="hover:underline">Passo a passo</a> · Passo 1 · Listar e criar</p>
+      <div class="flex items-center justify-between gap-4">
+        <h1 class="font-titulo text-3xl font-bold tracking-tight">Locais</h1>
+        <a href="local-novo.php" class="rounded bg-marca px-4 py-2 text-sm font-medium text-white hover:bg-marca-escura focus:outline-none focus-visible:ring-2 focus-visible:ring-foco focus-visible:ring-offset-2">
+          + Novo local
+        </a>
+      </div>
+
+      <?php if ($flash !== ''): ?>
+        <p class="mt-6 rounded border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800" role="status">
+          <?= htmlspecialchars($flash) ?>
+        </p>
+      <?php endif; ?>
 
       <?php if ($erroBd !== ''): ?>
         <p class="mt-6 rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
@@ -82,7 +104,6 @@ function coordenada(?float $valor): string
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-200">
-              
               <?php foreach ($locais as $local): ?>
                 <tr class="hover:bg-slate-50">
                   <td class="px-4 py-3 font-medium"><?= htmlspecialchars($local['nome']) ?></td>
@@ -101,8 +122,6 @@ function coordenada(?float $valor): string
                   <td class="px-4 py-3 text-right"><?= $local['total_relatos'] ?></td>
                 </tr>
               <?php endforeach; ?>
-
-              
             </tbody>
           </table>
         </div>

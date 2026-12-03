@@ -1,31 +1,41 @@
 <?php
-// Aragem Admin · local-editar4.php · Locais, fase 4: APAGAR
+// Aragem Admin · passo-a-passo/passo3/local.php · Locais, passo 3: FOTOGRAFIA
 //
-// Igual a local-editar3.php; só mudam as ligações (para os ficheiros da fase 4).
+// Criar e editar um local, agora com UMA fotografia (opcional), redimensionada pelo PHP.
 //
-// O que esta página faz:
-// - Recebe o id no endereço: local-editar4.php?id=3
-//   Valida-o (inteiro ≥ 1) e vai buscar o local à base.
-//   Se o id não for válido ou o local não existir: "Local não encontrado" (código HTTP 404).
-// - GET: mostra o formulário PREENCHIDO com os dados atuais (vindos da base).
-// - POST: as mesmas validações do criar e depois UPDATE … WHERE id = :id.
-//   O formulário envia para o mesmo endereço (com o ?id=), por isso o id não se perde.
-// - Código repetido: se o código escolhido já for de OUTRO local, o UPDATE falha (UNIQUE)
-//   e mostra-se o erro no campo. Manter o próprio código não dá erro: a regra UNIQUE
-//   só compara com as outras linhas, por isso não é preciso nenhuma verificação extra.
-// - Depois de gravar: PRG com mensagem flash, como no criar.
+// Em relação ao passo 2:
+// - O formulário tem enctype="multipart/form-data": sem isto o ficheiro não é enviado
+//   (só o nome dele). O ficheiro chega em $_FILES['foto'], não em $_POST.
+// - Secção "Fotografia":
+//     a criar, ou a editar um local sem fotografia → só o campo para escolher;
+//     a editar um local com fotografia → mostra-a, com "Remover fotografia" e o campo para substituir.
+//   Pré-visualização da imagem escolhida, antes de enviar (URL.createObjectURL, no script do fim).
+// - O ciclo da fotografia (pormenores em fotos.php):
+//     1. validarFoto() JUNTO com os outros campos: erros do upload, tamanho, tipo REAL, píxeis;
+//     2. só se não houver erros: INSERT ou UPDATE do local;
+//     3. só se o INSERT/UPDATE correu bem: guardarFoto() grava <id>.jpg (1200 px) e
+//        <id>-mini.jpg (400 × 300). A criar, o id é o que a base acabou de dar (lastInsertId).
+//     "Remover" marcado e nenhum ficheiro novo → apagarFoto().
+// - Campo do ficheiro deixado vazio: $_FILES['foto']['error'] é UPLOAD_ERR_NO_FILE.
+// - Envio maior do que o post_max_size do php.ini: o PHP deita fora TUDO ($_POST e $_FILES
+//   vazios, sem aviso). Deteta-se assim: é POST, $_POST está vazio, mas chegaram dados
+//   (CONTENT_LENGTH > 0). Mostra-se uma mensagem.
+// - Se houver erros, o browser NÃO volta a preencher o campo do ficheiro: avisa-se.
 //
-// O formulário está escrito nesta página (é igual ao de local-novo4.php).
+// Do passo 2 (mantém-se): sem ?id= → criar (INSERT); com ?id= → editar (UPDATE);
+// id inválido ou inexistente → 404; PRG com mensagem flash; apagar está na lista.
 
-require __DIR__ . '/inc/so-admin.php';
+require __DIR__ . '/../../inc/so-admin.php';
+require __DIR__ . '/fotos.php';
 
-$paginaAtual = 'locais4'; // página secundária da fase 4: acende "4 · Apagar" no menu
+$paginaAtual = 'passo'; // acende "Passo a passo" no menu
 
 $campos = ['nome', 'codigo', 'descricao', 'latitude', 'longitude', 'mar_latitude', 'mar_longitude'];
 $dados  = array_fill_keys($campos, '');
 $erros  = [];
 $erroBd = '';
-$local  = null; // o local tal como está na base
+$erroEnvio = ''; // envio maior do que o post_max_size
+$local  = null; // a editar: o local tal como está na base
 
 // Converte o texto de uma coordenada em número; aceita vírgula ou ponto.
 // Devolve null se não for um número válido.
@@ -57,14 +67,16 @@ function ariaErro(array $erros, string $campo): string
     return isset($erros[$campo]) ? 'aria-invalid="true" aria-describedby="erro-' . $campo . '"' : '';
 }
 
-// --- 1. Que local? ---
+// --- 1. Criar ou editar? ---
+// Sem ?id= no endereço → criar. Com ?id= → editar esse local.
+$aEditar = isset($_GET['id']);
 // FILTER_VALIDATE_INT devolve false para "abc", "3.5", "-1" (com min_range 1) ou vazio.
-$id = filter_var($_GET['id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+$id = $aEditar ? filter_var($_GET['id'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]) : false;
 
 try {
-    require __DIR__ . '/inc/ligacao.php';
+    require __DIR__ . '/../../inc/ligacao.php';
 
-    if ($id !== false) {
+    if ($aEditar && $id !== false) {
         $consulta = $bd->prepare('SELECT * FROM locais WHERE id = :id');
         $consulta->execute(['id' => $id]);
         $local = $consulta->fetch() ?: null; // fetch() devolve false se não houver linha
@@ -74,18 +86,31 @@ try {
     $erroBd = 'Não foi possível ler a base de dados. ' . $e->getMessage();
 }
 
-$naoEncontrado = ($erroBd === '' && $local === null);
+// A editar um local que não existe (ou id inválido) → 404.
+$naoEncontrado = ($aEditar && $erroBd === '' && $local === null);
 if ($naoEncontrado) {
     http_response_code(404);
 }
 
-// --- 2. Mostrar ou gravar ---
-if ($local !== null) {
-    if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-        // GET: preencher o formulário com o que está na base.
+// Mostrar o formulário? A criar, sempre (se a base abriu); a editar, só se o local existe.
+$mostrarFormulario = ($erroBd === '' && !$naoEncontrado);
+
+// --- 2. Preencher ou gravar ---
+if ($mostrarFormulario) {
+    // Envio maior do que o post_max_size: POST sem nada em $_POST, mas com dados (ver acima).
+    if ($_SERVER['REQUEST_METHOD'] === 'POST' && empty($_POST) && (int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+        $erroEnvio = 'O envio é demasiado grande e o servidor recusou-o. Escolha uma fotografia mais pequena (até 2 MB).';
+    }
+
+    if ($_SERVER['REQUEST_METHOD'] !== 'POST' || $erroEnvio !== '') {
+        // (Envio recusado: trata-se como um GET, porque não chegou nenhum dado.)
+        // GET a editar: preencher com o que está na base.
         // Os números passam a texto; NULL (mar) passa a '' → campo vazio.
-        foreach ($campos as $campo) {
-            $dados[$campo] = (string) ($local[$campo] ?? '');
+        // (GET a criar: os campos ficam vazios, como foram iniciados.)
+        if ($aEditar) {
+            foreach ($campos as $campo) {
+                $dados[$campo] = (string) ($local[$campo] ?? '');
+            }
         }
     } else {
         foreach ($campos as $campo) {
@@ -140,33 +165,72 @@ if ($local !== null) {
             }
         }
 
+        // --- Fotografia (opcional) ---
+        $foto        = $_FILES['foto'] ?? ['error' => UPLOAD_ERR_NO_FILE];
+        $removerFoto = isset($_POST['remover_foto']); // caixa marcada? (só existe a editar)
+        $fotoNova    = $foto['error'] !== UPLOAD_ERR_NO_FILE; // escolheu um ficheiro?
+        if ($fotoNova) {
+            $erroFoto = validarFoto($foto);
+            if ($erroFoto !== '') {
+                $erros['foto'] = $erroFoto;
+            }
+        }
+
         // --- Gravar ---
         if (count($erros) === 0) {
-            try {
-                $sql = 'UPDATE locais
-                        SET codigo = :codigo, nome = :nome, descricao = :descricao,
-                            latitude = :latitude, longitude = :longitude,
-                            mar_latitude = :mar_latitude, mar_longitude = :mar_longitude
-                        WHERE id = :id';
-                $consulta = $bd->prepare($sql);
-                $consulta->execute([
-                    'codigo'        => $dados['codigo'],
-                    'nome'          => $dados['nome'],
-                    'descricao'     => $dados['descricao'],
-                    'latitude'      => $latitude,
-                    'longitude'     => $longitude,
-                    'mar_latitude'  => $marLatitude,
-                    'mar_longitude' => $marLongitude,
-                    'id'            => $id,
-                ]);
+            $valores = [
+                'codigo'        => $dados['codigo'],
+                'nome'          => $dados['nome'],
+                'descricao'     => $dados['descricao'],
+                'latitude'      => $latitude,
+                'longitude'     => $longitude,
+                'mar_latitude'  => $marLatitude,  // null → NULL na base
+                'mar_longitude' => $marLongitude,
+            ];
 
-                $_SESSION['flash'] = 'Local "' . $dados['nome'] . '" atualizado.';
-                header('Location: locais4.php');
+            try {
+                if ($aEditar) {
+                    $sql = 'UPDATE locais
+                            SET codigo = :codigo, nome = :nome, descricao = :descricao,
+                                latitude = :latitude, longitude = :longitude,
+                                mar_latitude = :mar_latitude, mar_longitude = :mar_longitude
+                            WHERE id = :id';
+                    $valores['id'] = $id;
+                    $mensagem = 'Local "' . $dados['nome'] . '" atualizado.';
+                } else {
+                    $sql = 'INSERT INTO locais (codigo, nome, descricao, latitude, longitude, mar_latitude, mar_longitude)
+                            VALUES (:codigo, :nome, :descricao, :latitude, :longitude, :mar_latitude, :mar_longitude)';
+                    $mensagem = 'Local "' . $dados['nome'] . '" criado.';
+                }
+
+                $consulta = $bd->prepare($sql);
+                $consulta->execute($valores);
+
+                // Só agora se mexe nos ficheiros: o INSERT/UPDATE correu bem.
+                // A criar, o nome do ficheiro é o id que a base acabou de dar.
+                $idFoto = $aEditar ? $id : (int) $bd->lastInsertId();
+                // A mensagem diz onde ficaram os ficheiros (caminho a partir da raiz do Aragem).
+                if ($fotoNova) {
+                    if (guardarFoto($foto, $idFoto)) {
+                        $mensagem .= ' Fotografia guardada em uploads/locais/' . $idFoto . '.jpg'
+                                   . ' (miniatura: uploads/locais/' . $idFoto . '-mini.jpg).';
+                    } else {
+                        $_SESSION['flash_erro'] = 'Os dados foram gravados, mas não foi possível guardar a fotografia.';
+                    }
+                } elseif ($removerFoto) {
+                    apagarFoto($idFoto);
+                    $mensagem .= ' Fotografia removida (uploads/locais/' . $idFoto . '.jpg e ' . $idFoto . '-mini.jpg).';
+                }
+
+                // PRG: mensagem para mostrar uma vez na lista, e redirecionar.
+                $_SESSION['flash'] = $mensagem;
+                header('Location: locais.php');
                 exit;
             } catch (PDOException $e) {
-                // 23000 = violação de uma restrição: o código já é de OUTRO local.
+                // 23000 = violação de uma restrição; aqui só pode ser o código repetido (UNIQUE).
                 if ($e->getCode() === '23000') {
-                    $erros['codigo'] = 'Já existe outro local com o código "' . $dados['codigo'] . '".';
+                    $erros['codigo'] = ($aEditar ? 'Já existe outro local' : 'Já existe um local')
+                                     . ' com o código "' . $dados['codigo'] . '".';
                 } else {
                     $erroBd = 'Não foi possível gravar o local. ' . $e->getMessage();
                 }
@@ -174,31 +238,42 @@ if ($local !== null) {
         }
     }
 }
+
+// Textos que mudam entre criar e editar.
+$titulo   = $aEditar ? 'Editar local' : 'Novo local';
+$botao    = $aEditar ? 'Guardar alterações' : 'Criar local';
+$endereco = $aEditar ? 'local.php?id=' . $id : 'local.php'; // o formulário envia para aqui
 ?>
 <!DOCTYPE html>
 <html lang="pt-PT">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Editar local · Aragem Admin</title>
+  <title><?= $titulo ?> · Aragem Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="css/output.css">
+  <link rel="stylesheet" href="<?= ADMIN_URL ?>css/output.css">
 </head>
 <body class="bg-fundo text-texto font-texto antialiased min-h-screen grid grid-cols-[15rem_1fr]">
 
-  <?php require __DIR__ . '/inc/menu.php'; ?>
+  <?php require __DIR__ . '/../../inc/menu.php'; ?>
 
   <main class="px-10 py-10">
     <div class="max-w-2xl">
 
-      <p class="text-xs uppercase tracking-widest text-slate-500">Fase 4 · Apagar</p>
-      <h1 class="font-titulo text-3xl font-bold tracking-tight">Editar local</h1>
+      <p class="text-xs uppercase tracking-widest text-slate-500"><a href="<?= ADMIN_URL ?>passo-a-passo/" class="hover:underline">Passo a passo</a> · Passo 3 · Fotografia</p>
+      <h1 class="font-titulo text-3xl font-bold tracking-tight"><?= $titulo ?></h1>
       <?php if ($local !== null): ?>
-        <!-- Nome que está na base (não muda enquanto se escreve no formulário) -->
+        <!-- A editar: nome que está na base (não muda enquanto se escreve no formulário) -->
         <p class="mt-1 text-slate-600"><?= htmlspecialchars($local['nome']) ?> · <span class="font-mono text-sm"><?= htmlspecialchars($local['codigo']) ?></span></p>
       <?php endif; ?>
-      <p class="mt-1"><a href="locais4.php" class="text-sm text-marca hover:underline">← Voltar aos locais</a></p>
+      <p class="mt-1"><a href="locais.php" class="text-sm text-marca hover:underline">← Voltar aos locais</a></p>
+
+      <?php if ($erroEnvio !== ''): ?>
+        <p class="mt-6 rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
+          <?= htmlspecialchars($erroEnvio) ?>
+        </p>
+      <?php endif; ?>
 
       <?php if ($erroBd !== ''): ?>
         <p class="mt-6 rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
@@ -211,15 +286,19 @@ if ($local !== null) {
           Local não encontrado. Pode ter sido apagado, ou o endereço está incompleto.
         </p>
 
-      <?php elseif ($local !== null): ?>
+      <?php elseif ($mostrarFormulario): ?>
         <?php if (count($erros) > 0): ?>
           <p class="mt-6 rounded border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">
-            As alterações não foram gravadas. Corrija os campos assinalados.
+            O local não foi gravado. Corrija os campos assinalados.
+            <?php if (!isset($erros['foto'])): ?>
+              Se tinha escolhido uma fotografia, escolha-a outra vez: o browser não a guarda.
+            <?php endif; ?>
           </p>
         <?php endif; ?>
 
-        <!-- Envia para o mesmo endereço, com o id: assim o POST sabe que local alterar -->
-        <form action="local-editar4.php?id=<?= $local['id'] ?>" method="post" class="mt-6 rounded-lg border border-slate-200 bg-white p-6">
+        <!-- Envia para o mesmo endereço: a editar leva o ?id=, por isso o POST sabe que local alterar -->
+        <!-- enctype="multipart/form-data": obrigatório para enviar ficheiros -->
+        <form action="<?= $endereco ?>" method="post" enctype="multipart/form-data" class="mt-6 rounded-lg border border-slate-200 bg-white p-6">
 
           <fieldset class="flex flex-col gap-4">
             <legend class="mb-2 font-titulo text-lg font-bold">Identificação</legend>
@@ -293,17 +372,61 @@ if ($local !== null) {
             </div>
           </fieldset>
 
+          <?php $fotoAtual = $aEditar ? urlFoto($id) : null; ?>
+          <fieldset class="mt-8">
+            <legend class="font-titulo text-lg font-bold">Fotografia <span class="font-texto text-sm font-normal text-slate-500">(opcional)</span></legend>
+            <p class="mb-3 text-sm text-slate-500">JPEG, PNG ou WebP, até 2 MB.</p>
+
+            <?php if ($fotoAtual !== null): ?>
+              <img src="<?= htmlspecialchars($fotoAtual) ?>" alt="Fotografia atual de <?= htmlspecialchars($local['nome']) ?>"
+                   class="max-h-60 rounded border border-slate-200">
+              <label class="mt-3 flex items-center gap-2 text-sm">
+                <input type="checkbox" name="remover_foto" value="1" class="h-4 w-4">
+                Remover fotografia
+              </label>
+              <p class="mt-4 mb-1 text-sm font-medium">Substituir por outra</p>
+            <?php endif; ?>
+
+            <input type="file" id="foto" name="foto" accept="image/jpeg,image/png,image/webp"
+                   class="block w-full text-sm file:mr-4 file:rounded file:border-0 file:bg-slate-100 file:px-4 file:py-2 file:font-medium hover:file:bg-slate-200"
+                   <?= ariaErro($erros, 'foto') ?>>
+            <?= erroCampo($erros, 'foto') ?>
+            <!-- Pré-visualização: o script mostra aqui a imagem escolhida -->
+            <img id="pre-visualizacao" src="" alt="Pré-visualização da fotografia escolhida" hidden
+                 class="mt-4 max-h-60 rounded border border-slate-200">
+          </fieldset>
+
           <div class="mt-8 flex items-center gap-4">
             <button type="submit" class="rounded bg-marca px-4 py-2 font-medium text-white hover:bg-marca-escura focus:outline-none focus-visible:ring-2 focus-visible:ring-foco focus-visible:ring-offset-2">
-              Guardar alterações
+              <?= $botao ?>
             </button>
-            <a href="locais4.php" class="text-sm text-slate-600 hover:underline">Cancelar</a>
+            <a href="locais.php" class="text-sm text-slate-600 hover:underline">Cancelar</a>
           </div>
         </form>
       <?php endif; ?>
 
     </div>
   </main>
+
+  <script>
+    // Pré-visualização da fotografia escolhida, antes de enviar.
+    // URL.createObjectURL cria um endereço temporário para o ficheiro que está no
+    // computador do utilizador: nada é enviado ao servidor.
+    const campoFoto = document.querySelector('#foto');
+    const preVisualizacao = document.querySelector('#pre-visualizacao');
+
+    if (campoFoto) { // a página "Local não encontrado" não tem formulário
+      campoFoto.addEventListener('change', function () {
+        const ficheiro = campoFoto.files[0];
+        if (ficheiro) {
+          preVisualizacao.src = URL.createObjectURL(ficheiro);
+          preVisualizacao.hidden = false;
+        } else {
+          preVisualizacao.hidden = true;
+        }
+      });
+    }
+  </script>
 
 </body>
 </html>

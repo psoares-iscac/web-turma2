@@ -1,9 +1,0 @@
-/* Aragem Admin · css/input.css
-   Ponto de partida para gerar css/output.css com o Tailwind CLI.
-   As páginas NÃO usam este ficheiro: usam o output.css. */
-
-@import "./tema.css";
-
-@tailwind base;
-@tailwind components;
-@tailwind utilities;

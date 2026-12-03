@@ -1,41 +1,95 @@
 <?php
-// Aragem Admin · locais5.php · Locais, fase 5: FOTOGRAFIA
+// Aragem Admin · passo-a-passo/passo3/locais.php · Locais, passo 3: FOTOGRAFIA
 //
-// Em relação a locais4.php:
+// O passo 3 tem duas páginas e um ficheiro de funções:
+//   locais.php  → esta: lista os locais e APAGA
+//   local.php   → CRIAR e EDITAR, agora com a fotografia
+//   fotos.php   → funções das fotografias (usadas pelas duas páginas)
+//
+// Em relação ao passo 2:
 // - Primeira coluna com a miniatura da fotografia de cada local (ou um quadrado vazio).
-//   A imagem é a original, só mostrada mais pequena com CSS (object-cover):
-//   o browser descarrega o ficheiro inteiro. Reduzir de verdade é a fase 6.
-// - Funções das fotografias em inc/fotos5.php (urlFoto, …).
+//   É a versão -mini (400 × 300) que o fotos.php grava: pequena e leve, própria para listas.
+// - Apagar um local apaga também a fotografia (apagarFoto). Sem isto o ficheiro ficava
+//   esquecido na pasta. Só depois de o DELETE correr bem: se falhar (tem relatos), fica.
+// - A tabela ganhou overflow-x-auto (com mais uma coluna pode não caber no ecrã).
 //
-// Das fases anteriores (mantém-se): novo, editar e apagar (com a caixa <dialog>),
-// mensagens flash, LEFT JOIN + COUNT(r.id), "—" nas coordenadas do mar em falta.
+// Do passo 2 (mantém-se):
+// - Apagar é um POST para esta mesma página com acao=apagar + id, seguido de PRG.
+// - Só se apagam locais sem relatos (FOREIGN KEY + PRAGMA foreign_keys = ON).
+// - Confirmação numa caixa <dialog>; mensagens flash e flash_erro.
 
-require __DIR__ . '/inc/so-admin.php';
-require __DIR__ . '/inc/fotos5.php';
+require __DIR__ . '/../../inc/so-admin.php';
+require __DIR__ . '/fotos.php';
 
-$paginaAtual = 'locais5';
+$paginaAtual = 'passo'; // acende "Passo a passo" no menu
 
 $locais = [];
 $erroBd = '';
 
-// Mensagem deixada por outra página (PRG). Lê-se e apaga-se logo.
+try {
+    require __DIR__ . '/../../inc/ligacao.php';
+} catch (RuntimeException $e) {
+    $erroBd = $e->getMessage(); // a base não existe
+}
+
+// --- 1. Ações (só POST) ---
+if ($_SERVER['REQUEST_METHOD'] === 'POST' && $erroBd === '') {
+    $acao = $_POST['acao'] ?? '';
+    $id   = filter_var($_POST['id'] ?? '', FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+
+    if ($acao === 'apagar') {
+        $local = false; // fica false se o local não existir
+
+        try {
+            // Ir buscar o nome antes de apagar, para a mensagem (e para saber se existe).
+            if ($id !== false) {
+                $consulta = $bd->prepare('SELECT nome FROM locais WHERE id = :id');
+                $consulta->execute(['id' => $id]);
+                $local = $consulta->fetch();
+            }
+
+            if ($local === false) {
+                $_SESSION['flash_erro'] = 'Local não encontrado. Pode já ter sido apagado.';
+            } else {
+                $consulta = $bd->prepare('DELETE FROM locais WHERE id = :id');
+                $consulta->execute(['id' => $id]);
+                apagarFoto($id); // só chega aqui se o DELETE correu bem
+                $_SESSION['flash'] = 'Local "' . $local['nome'] . '" apagado.';
+            }
+        } catch (PDOException $e) {
+            // 23000 = violação de uma restrição; aqui é a FOREIGN KEY: o local tem relatos.
+            if ($e->getCode() === '23000') {
+                $_SESSION['flash_erro'] = 'Não é possível apagar "' . $local['nome'] . '": tem relatos associados.';
+            } else {
+                $_SESSION['flash_erro'] = 'Não foi possível apagar o local. ' . $e->getMessage();
+            }
+        }
+    }
+
+    // PRG: volta a esta página em GET (seja qual for a ação, ou uma ação desconhecida).
+    header('Location: locais.php');
+    exit;
+}
+
+// --- 2. Mensagens deixadas pelo PRG. Lêem-se e apagam-se logo. ---
 $flash     = $_SESSION['flash'] ?? '';
 $flashErro = $_SESSION['flash_erro'] ?? '';
 unset($_SESSION['flash'], $_SESSION['flash_erro']);
 
-try {
-    require __DIR__ . '/inc/ligacao.php';
-
-    $sql = 'SELECT l.id, l.codigo, l.nome, l.descricao,
-                   l.latitude, l.longitude, l.mar_latitude, l.mar_longitude,
-                   COUNT(r.id) AS total_relatos
-            FROM locais l
-            LEFT JOIN relatos r ON r.local_id = l.id
-            GROUP BY l.id
-            ORDER BY l.nome';
-    $locais = $bd->query($sql)->fetchAll();
-} catch (RuntimeException | PDOException $e) {
-    $erroBd = 'Não foi possível ler a base de dados. ' . $e->getMessage();
+// --- 3. Lista ---
+if ($erroBd === '') {
+    try {
+        $sql = 'SELECT l.id, l.codigo, l.nome, l.descricao,
+                       l.latitude, l.longitude, l.mar_latitude, l.mar_longitude,
+                       COUNT(r.id) AS total_relatos
+                FROM locais l
+                LEFT JOIN relatos r ON r.local_id = l.id
+                GROUP BY l.id
+                ORDER BY l.nome';
+        $locais = $bd->query($sql)->fetchAll();
+    } catch (PDOException $e) {
+        $erroBd = 'Não foi possível ler a base de dados. ' . $e->getMessage();
+    }
 }
 
 // Coordenada com 2 casas decimais e vírgula; NULL → travessão.
@@ -52,19 +106,19 @@ function coordenada(?float $valor): string
   <title>Locais · Aragem Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="css/output.css">
+  <link rel="stylesheet" href="<?= ADMIN_URL ?>css/output.css">
 </head>
 <body class="bg-fundo text-texto font-texto antialiased min-h-screen grid grid-cols-[15rem_1fr]">
 
-  <?php require __DIR__ . '/inc/menu.php'; ?>
+  <?php require __DIR__ . '/../../inc/menu.php'; ?>
 
   <main class="px-10 py-10">
     <div class="max-w-6xl">
 
-      <p class="text-xs uppercase tracking-widest text-slate-500">Fase 5 · Fotografia</p>
+      <p class="text-xs uppercase tracking-widest text-slate-500"><a href="<?= ADMIN_URL ?>passo-a-passo/" class="hover:underline">Passo a passo</a> · Passo 3 · Fotografia</p>
       <div class="flex items-center justify-between gap-4">
         <h1 class="font-titulo text-3xl font-bold tracking-tight">Locais</h1>
-        <a href="local-novo5.php" class="rounded bg-marca px-4 py-2 text-sm font-medium text-white hover:bg-marca-escura focus:outline-none focus-visible:ring-2 focus-visible:ring-foco focus-visible:ring-offset-2">
+        <a href="local.php" class="rounded bg-marca px-4 py-2 text-sm font-medium text-white hover:bg-marca-escura focus:outline-none focus-visible:ring-2 focus-visible:ring-foco focus-visible:ring-offset-2">
           + Novo local
         </a>
       </div>
@@ -98,43 +152,44 @@ function coordenada(?float $valor): string
             <thead class="whitespace-nowrap bg-slate-50 text-left text-xs uppercase tracking-wider text-slate-500">
               <tr>
                 <th scope="col" class="px-3 py-3 font-medium"><span class="sr-only">Fotografia</span></th>
-                <th scope="col" class="px-3 py-3 font-medium">Nome</th>
-                <th scope="col" class="px-3 py-3 font-medium">Código</th>
-                <th scope="col" class="px-3 py-3 font-medium">Descrição</th>
-                <th scope="col" class="px-3 py-3 font-medium text-right">Terra (lat, long)</th>
-                <th scope="col" class="px-3 py-3 font-medium text-right">Mar (lat, long)</th>
-                <th scope="col" class="px-3 py-3 font-medium text-right">Relatos</th>
-                <th scope="col" class="px-3 py-3 font-medium"><span class="sr-only">Ações</span></th>
+                <th scope="col" class="px-4 py-3 font-medium">Nome</th>
+                <th scope="col" class="px-4 py-3 font-medium">Código</th>
+                <th scope="col" class="px-4 py-3 font-medium">Descrição</th>
+                <th scope="col" class="px-4 py-3 font-medium text-right">Terra (lat, long)</th>
+                <th scope="col" class="px-4 py-3 font-medium text-right">Mar (lat, long)</th>
+                <th scope="col" class="px-4 py-3 font-medium text-right">Relatos</th>
+                <th scope="col" class="px-4 py-3 font-medium"><span class="sr-only">Ações</span></th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-200">
               <?php foreach ($locais as $local): ?>
                 <tr class="hover:bg-slate-50">
                   <td class="py-2 pl-3">
-                    <?php $foto = urlFoto($local['id']); ?>
+                    <?php $foto = urlFoto($local['id'], '-mini'); ?>
                     <?php if ($foto !== null): ?>
+                      <!-- max-w-none: sem isto a imagem encolhia com a coluna (o Tailwind põe max-width: 100%) -->
                       <img src="<?= htmlspecialchars($foto) ?>" alt="" class="h-10 w-14 max-w-none rounded object-cover">
                     <?php else: ?>
-                      <div class="h-10 w-14 shrink-0 rounded bg-slate-100" title="Sem fotografia"></div>
+                      <div class="h-10 w-14 rounded bg-slate-100" title="Sem fotografia"></div>
                     <?php endif; ?>
                   </td>
-                  <td class="px-3 py-3 font-medium"><?= htmlspecialchars($local['nome']) ?></td>
-                  <td class="px-3 py-3 font-mono text-slate-600"><?= htmlspecialchars($local['codigo']) ?></td>
-                  <td class="px-3 py-3 text-slate-600"><?= htmlspecialchars($local['descricao']) ?></td>
-                  <td class="whitespace-nowrap px-3 py-3 text-right font-mono">
+                  <td class="px-4 py-3 font-medium"><?= htmlspecialchars($local['nome']) ?></td>
+                  <td class="px-4 py-3 font-mono text-slate-600"><?= htmlspecialchars($local['codigo']) ?></td>
+                  <td class="px-4 py-3 text-slate-600"><?= htmlspecialchars($local['descricao']) ?></td>
+                  <td class="whitespace-nowrap px-4 py-3 text-right font-mono">
                     <?= coordenada($local['latitude']) ?>, <?= coordenada($local['longitude']) ?>
                   </td>
-                  <td class="whitespace-nowrap px-3 py-3 text-right font-mono text-slate-600">
+                  <td class="whitespace-nowrap px-4 py-3 text-right font-mono text-slate-600">
                     <?php if ($local['mar_latitude'] === null): ?>
                       —
                     <?php else: ?>
                       <?= coordenada($local['mar_latitude']) ?>, <?= coordenada($local['mar_longitude']) ?>
                     <?php endif; ?>
                   </td>
-                  <td class="px-3 py-3 text-right"><?= $local['total_relatos'] ?></td>
-                  <td class="whitespace-nowrap px-3 py-3 text-right">
+                  <td class="px-4 py-3 text-right"><?= $local['total_relatos'] ?></td>
+                  <td class="whitespace-nowrap px-4 py-3 text-right">
                     <div class="flex items-center justify-end gap-4">
-                      <a href="local-editar5.php?id=<?= $local['id'] ?>" class="text-marca hover:underline">
+                      <a href="local.php?id=<?= $local['id'] ?>" class="text-marca hover:underline">
                         Editar<span class="sr-only"> <?= htmlspecialchars($local['nome']) ?></span>
                       </a>
 
@@ -143,8 +198,9 @@ function coordenada(?float $valor): string
                            não precisam de classes de disposição. -->
                       <div class="w-28 text-left">
                         <?php if ((int) $local['total_relatos'] === 0): ?>
-                          <!-- Apagar é uma alteração: formulário POST, nunca uma ligação -->
-                          <form action="local-apagar5.php" method="post" data-apagar="<?= htmlspecialchars($local['nome']) ?>">
+                          <!-- Apagar é uma alteração: formulário POST (para esta mesma página), nunca uma ligação -->
+                          <form action="locais.php" method="post" data-apagar="<?= htmlspecialchars($local['nome']) ?>">
+                            <input type="hidden" name="acao" value="apagar">
                             <input type="hidden" name="id" value="<?= $local['id'] ?>">
                             <button type="submit" class="text-red-700 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-foco">
                               Apagar<span class="sr-only"> <?= htmlspecialchars($local['nome']) ?></span>

@@ -5,7 +5,7 @@
 require __DIR__ . '/inc/sessao.php';
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: painel.php');
+    header('Location: ' . ADMIN_URL); // o painel é o index.php
     exit;
 }
 

@@ -6,9 +6,9 @@
 require __DIR__ . '/config.php';
 require __DIR__ . '/inc/sessao.php';
 
-// Já tem sessão iniciada? Vai diretamente para o painel.
+// Já tem sessão iniciada? Vai diretamente para o painel (index.php).
 if (!empty($_SESSION['admin'])) {
-    header('Location: painel.php');
+    header('Location: ' . ADMIN_URL); // o painel é o index.php
     exit;
 }
 
@@ -56,7 +56,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
   <title>Entrar · Aragem Admin</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-  <link rel="stylesheet" href="css/output.css">
+  <link rel="stylesheet" href="<?= ADMIN_URL ?>css/output.css">
 </head>
 <body class="bg-fundo text-texto font-texto antialiased min-h-screen flex flex-col">
 
